@@ -17,6 +17,20 @@ final class NotchGeometryTests: XCTestCase {
     func testTerminalStartsJustBelowTheCutout() {
         let geometry = NotchGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1710, height: 1112),
                                      notchHeight: 38)
-        XCTAssertEqual(geometry.frame.height - geometry.terminalFrame.maxY, 50)
+        XCTAssertEqual(geometry.frame.height - geometry.terminalFrame().maxY, 50)
+    }
+    func testSwitcherFitsBesideTheCameraWithoutAddingTerminalPadding() {
+        let geometry = NotchGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1710, height: 1112),
+                                     notchHeight: 38, leftEdge: 751, rightEdge: 959)
+        let switcher = geometry.agentSwitcherFrame(count: TerminalAgent.allCases.count)
+        let cutoutLeft = (geometry.frame.width - geometry.notchWidth) / 2
+        XCTAssertLessThan(switcher.maxX, cutoutLeft)
+        XCTAssertEqual(geometry.terminalFrame(agentCount: TerminalAgent.allCases.count), geometry.terminalFrame())
+    }
+
+    func testSwitcherClearsTerminalContentWithoutAPhysicalNotch() {
+        let geometry = NotchGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), notchHeight: 0)
+        XCTAssertGreaterThan(geometry.agentSwitcherFrame(count: 4).minY,
+                             geometry.terminalFrame(agentCount: 4).maxY)
     }
 }

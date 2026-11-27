@@ -91,6 +91,8 @@ final class AgentUsage {
                 return snapshot(for: provider)
             }
             return nil
+        default:
+            return nil
         }
     }
 

@@ -10,7 +10,7 @@ final class ShellTerminal: LocalProcessTerminalView {
     private var activityTimer: Timer?
     private var lastActivity = TerminalActivity.idle
 
-    func startShell(agent: TerminalAgent) {
+    func startShell(with installed: InstalledAgent?) {
         var environment = ProcessInfo.processInfo.environment
         let account = getpwuid(getuid())?.pointee
         let shell = account?.pw_shell.map { String(cString: $0) } ?? "/bin/zsh"
@@ -20,16 +20,14 @@ final class ShellTerminal: LocalProcessTerminalView {
         environment["TERM"] = "xterm-256color"
         environment["COLORTERM"] = "truecolor"
         environment["PATH"] = TerminalAgent.searchPath(environment["PATH"])
-        self.agent = agent
-        let arguments = activityArguments(for: agent, environment: &environment)
+        agent = installed?.agent
+        let command = installed.map { [$0.executable] + activityArguments(for: $0.agent, environment: &environment) } ?? []
 
         // Launch the selected agent in a login environment, then leave a shell available
         // when the user exits the agent or the command cannot start.
         let launch = """
-            if command -v "$1" >/dev/null 2>&1; then
+            if (( $# )); then
                 "$@"
-            else
-                print -u2 "$1 was not found on PATH."
             fi
             if [[ -n "$NOTCH_ACTIVITY_FILE" ]]; then
                 printf '%s' idle >| "$NOTCH_ACTIVITY_FILE"
@@ -39,14 +37,14 @@ final class ShellTerminal: LocalProcessTerminalView {
             """
         startProcess(
             executable: "/bin/zsh",
-            args: ["-lic", launch, "notch-agent", agent.rawValue] + arguments,
+            args: ["-lic", launch, "swipe-notch"] + command,
             environment: environment.map { "\($0.key)=\($0.value)" },
             currentDirectory: home
         )
     }
 
     private func activityArguments(for agent: TerminalAgent, environment: inout [String: String]) -> [String] {
-        guard agent != .codex else { return [] }
+        guard [.claude, .pi, .opencode].contains(agent) else { return [] }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("notch-activity-" + UUID().uuidString)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -64,8 +62,6 @@ final class ShellTerminal: LocalProcessTerminalView {
         }
 
         switch agent {
-        case .codex:
-            return []
         case .claude:
             let phases = ["UserPromptSubmit": "working", "PreToolUse": "working", "PostToolUse": "working",
                           "PermissionRequest": "blocked", "Stop": "done", "SessionEnd": "idle"]
@@ -98,6 +94,8 @@ final class ShellTerminal: LocalProcessTerminalView {
             if let data = try? JSONSerialization.data(withJSONObject: config) {
                 environment["OPENCODE_CONFIG_CONTENT"] = String(decoding: data, as: UTF8.self)
             }
+            return []
+        default:
             return []
         }
     }

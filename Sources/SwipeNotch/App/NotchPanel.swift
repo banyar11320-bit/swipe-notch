@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import QuartzCore
 
 @MainActor
@@ -6,10 +7,14 @@ final class NotchPanel: NSPanel {
     private static let surface = NSColor.black
     private let container = NSView()
     private let silhouette = CAShapeLayer()
-    private var selected: TerminalAgent = .codex
+    var onReveal: (() -> Void)?
+    private var installed: [InstalledAgent] = []
+    private var selected: TerminalAgent?
+    private let switcher = AgentSwitcher()
+    private var shell: ShellTerminal?
     private lazy var activityBadge = ActivityBadge { [weak self] agent in self?.reveal(agent: agent) }
     private var terminals: [TerminalAgent: ShellTerminal] = [:]
-    private var terminal: ShellTerminal? { terminals[selected] }
+    private var terminal: ShellTerminal? { selected.map { terminals[$0] } ?? shell }
     private var previousApp: NSRunningApplication?
     private var savedPresentationOptions: NSApplication.PresentationOptions?
     private var geometry: NotchGeometry?
@@ -58,14 +63,51 @@ final class NotchPanel: NSPanel {
         container.layer?.backgroundColor = Self.surface.cgColor
         container.layer?.mask = silhouette
         contentView = container
+        container.addSubview(switcher)
+        switcher.onSelect = { [weak self] agent in self?.reveal(agent: agent) }
+    }
+
+    func updateAgents(_ installed: [InstalledAgent]) {
+        guard installed != self.installed else { return }
+        self.installed = installed
+        switcher.setAgents(installed.map(\.agent))
+        switcher.setSelected(selected)
+        layoutContents()
+        if isPresented, selected == nil, let first = installed.first {
+            select(first)
+        }
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        guard event.type == .keyDown, isPresented,
+              event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command, .option] else {
+            super.sendEvent(event)
+            return
+        }
+        if let key = event.charactersIgnoringModifiers,
+           let index = AgentShortcuts.index(for: key, count: installed.count) {
+            if selected != installed[index].agent { select(installed[index]) }
+            return
+        }
+        if installed.count > 1, event.keyCode == kVK_LeftArrow || event.keyCode == kVK_RightArrow {
+            let next = event.keyCode == kVK_RightArrow
+            let current = installed.firstIndex { $0.agent == selected } ?? (next ? -1 : 0)
+            let offset = next ? 1 : -1
+            let index = (current + offset + installed.count) % installed.count
+            select(installed[index])
+            return
+        }
+        super.sendEvent(event)
     }
 
     func reveal(agent: TerminalAgent? = nil) {
+        let requested = installed.first { $0.agent == (agent ?? selected) }
         if isPresented {
-            if let agent, agent != selected { select(agent) }
+            if let requested, requested.agent != selected { select(requested) }
             requestKeyboardFocus()
             return
         }
+        onReveal?()
         guard let next = prepareGeometry() else { return }
         let start = currentPath ?? next.path(progress: 0)
         stopTrackingPull()
@@ -77,38 +119,50 @@ final class NotchPanel: NSPanel {
             self.invalidateShadow()
         }
         beginFocusMode()
-        select(agent ?? selected)
+        select(requested ?? installed.first)
         requestKeyboardFocus()
     }
 
-    private func select(_ agent: TerminalAgent) {
+    private func select(_ installedAgent: InstalledAgent?) {
         guard let geometry else { return }
         terminal?.isHidden = true
+        let agent = installedAgent?.agent
         selected = agent
+        switcher.setSelected(agent)
 
+        let frame = geometry.terminalFrame(agentCount: installed.count)
         if let terminal {
-            terminal.frame = geometry.terminalFrame
+            terminal.frame = frame
             terminal.isHidden = false
         } else {
-            let view = ShellTerminal(frame: geometry.terminalFrame)
+            let view = ShellTerminal(frame: frame)
             view.font = NSFont(name: "MesloLGSNFM-Regular", size: 13)
                 ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
             view.nativeBackgroundColor = Self.surface
             view.nativeForegroundColor = NSColor(srgbRed: 0.87, green: 0.89, blue: 0.93, alpha: 1)
-            view.onActivity = { [weak self] activity in
-                self?.activityBadge.record(activity, for: agent)
+            if let agent {
+                view.onActivity = { [weak self] activity in self?.activityBadge.record(activity, for: agent) }
+                terminals[agent] = view
+            } else {
+                shell = view
             }
             view.onExit = { [weak self, weak view] in
-                guard let self, let view, self.terminals[agent] === view else { return }
-                if self.selected == agent { self.dismiss() }
+                guard let self, let view else { return }
+                if self.terminal === view { self.dismiss() }
+                if let agent, self.terminals[agent] === view { self.terminals[agent] = nil }
+                if self.shell === view { self.shell = nil }
                 view.removeFromSuperview()
-                self.terminals[agent] = nil
             }
-            container.addSubview(view)
-            terminals[agent] = view
-            view.startShell(agent: agent)
+            container.addSubview(view, positioned: .below, relativeTo: switcher)
+            view.startShell(with: installedAgent)
         }
         focusTerminal()
+    }
+
+    private func layoutContents() {
+        guard let geometry else { return }
+        switcher.frame = geometry.agentSwitcherFrame(count: installed.count)
+        terminal?.frame = geometry.terminalFrame(agentCount: installed.count)
     }
 
     private var currentPath: CGPath? {
@@ -126,7 +180,7 @@ final class NotchPanel: NSPanel {
         previousApp = NSWorkspace.shared.frontmostApplication
         setFrame(next.frame, display: true)
         silhouette.frame = container.bounds
-        terminal?.frame = next.terminalFrame
+        layoutContents()
         return next
     }
 
@@ -246,6 +300,7 @@ final class NotchPanel: NSPanel {
         stopTrackingPull()
         endFocusMode()
         terminals.values.forEach { $0.stopShell() }
+        shell?.stopShell()
     }
 
     private func beginFocusMode() {

@@ -21,8 +21,9 @@ mkdir -p "$bundle/Contents/MacOS" "$resources"
 cp "$products/SwipeNotch" "$bundle/Contents/MacOS/SwipeNotch"
 cp Resources/AppInfo.plist "$bundle/Contents/Info.plist"
 cp LICENSE "$resources/SwipeNotch-LICENSE.txt"
-cp .build/checkouts/SwiftTerm/LICENSE "$resources/SwiftTerm-LICENSE.txt"
+install -m 644 .build/checkouts/SwiftTerm/LICENSE "$resources/SwiftTerm-LICENSE.txt"
 cp Resources/agent_usage.py Resources/pi_activity.ts Resources/opencode_activity.mjs "$resources/"
+ditto Resources/AgentIcons "$resources/AgentIcons"
 if [[ -d "$products/SwiftTerm_SwiftTerm.bundle" ]]; then
     ditto "$products/SwiftTerm_SwiftTerm.bundle" "$resources/SwiftTerm_SwiftTerm.bundle"
 fi

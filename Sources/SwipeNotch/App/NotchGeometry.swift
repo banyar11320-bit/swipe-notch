@@ -21,10 +21,29 @@ struct NotchGeometry {
         frame = NSRect(x: (notchLeft + notchRight - width) / 2, y: top - height, width: width, height: height)
     }
 
-    var terminalFrame: NSRect {
+    static let agentButtonWidth: CGFloat = 27
+    static let agentSwitcherHeight: CGFloat = 24
+
+    func agentSwitcherFrame(count: Int) -> NSRect {
+        let width = CGFloat(count) * Self.agentButtonWidth
+        let height = Self.agentSwitcherHeight
+        let y = fitsBesideNotch(width: width)
+            ? frame.height - (notchHeight + height) / 2
+            : frame.height - notchHeight - height - 7
+        return NSRect(x: 28, y: y, width: width, height: height)
+    }
+
+    private func fitsBesideNotch(width: CGFloat) -> Bool {
+        notchHeight >= Self.agentSwitcherHeight && width + 36 <= (frame.width - notchWidth) / 2
+    }
+
+    func terminalFrame(agentCount: Int = 0) -> NSRect {
         let bottom: CGFloat = 62
         let top = frame.height - notchHeight - 12
-        return NSRect(x: 28, y: bottom, width: frame.width - 56, height: top - bottom)
+        let width = CGFloat(agentCount) * Self.agentButtonWidth
+        let needsRow = agentCount > 0 && !fitsBesideNotch(width: width)
+        return NSRect(x: 28, y: bottom, width: frame.width - 56,
+                      height: top - bottom - (needsRow ? Self.agentSwitcherHeight + 3 : 0))
     }
 
     func path(progress: CGFloat) -> CGPath {

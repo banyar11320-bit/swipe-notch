@@ -7,6 +7,7 @@ import OSLog
 final class SwipeNotchApp: NSObject, NSApplicationDelegate {
     private let log = Logger(subsystem: "local.swipenotch", category: "app")
     private lazy var panel = NotchPanel()
+    private let discovery = AgentDiscovery()
     private let menu = StatusMenuController()
     private var hotKey: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
@@ -23,6 +24,10 @@ final class SwipeNotchApp: NSObject, NSApplicationDelegate {
         menu.onTogglePanel = { [weak self] in self?.togglePanel() }
         menu.onToggleGestures = { [weak self] in self?.toggleGestures() }
         menu.onOpenAgent = { [weak self] agent in self?.panel.reveal(agent: agent) }
+        menu.onMenuOpen = { [weak self] in self?.discovery.refresh() }
+        panel.onReveal = { [weak self] in self?.discovery.refresh() }
+        discovery.onChange = { [weak self] installed in self?.updateAgents(installed) }
+        updateAgents(discovery.installed)
         menu.install()
         menu.startUsageUpdates()
         installHotKey()
@@ -55,6 +60,11 @@ final class SwipeNotchApp: NSObject, NSApplicationDelegate {
         Trackpad.shared.stop()
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
+    }
+
+    private func updateAgents(_ installed: [InstalledAgent]) {
+        panel.updateAgents(installed)
+        menu.setInstalledAgents(installed)
     }
 
     private func installHotKey() {

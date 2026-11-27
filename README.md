@@ -1,6 +1,6 @@
 # Swipe Notch
 
-Pull down with four fingers to open a real terminal from your Mac’s notch. Pull down again to tuck it away. Codex starts by default, and you can launch Claude Code, OpenCode, or Pi from the menu bar. Each agent keeps its own terminal session while you switch agents or hide the panel.
+Pull down with four fingers to open a real terminal from your Mac’s notch. Pull down again to tuck it away. Codex starts by default, and you can switch between installed agents from the panel or the menu bar. Each agent keeps its own terminal session while you switch agents or hide the panel.
 
 ## Get started
 
@@ -17,9 +17,14 @@ The script creates and launches an ad-hoc-signed `dist/Swipe Notch.app`. Use **C
 ## Use it
 
 - **Four-finger pull down** opens or hides the panel. A short pull springs back. Swipe up remains available to macOS.
-- **Open Agent** in the menu bar launches an agent or returns to its existing session.
+- **Command–Option–Left/Right** switches between installed agents while the panel is open. Click an icon at the top left to jump directly to that agent.
+- **Open Agent** in the menu bar lists the same installed CLIs and their direct launch shortcuts. Use **Command–Option** with the displayed number while the menu or notch is open. The eleventh slot uses **]**.
 - **Agent Usage** shows reported remaining quota, reset times, and credits. Agents without reported quota or credits are omitted. Pi usage is attributed to its configured provider and, where supported, shows that provider’s CLI account.
 - **Activity** shows a small badge near the notch while a terminal launched by Swipe Notch is working, waiting for input, or has just finished. Click it to reopen that agent. Support depends on the CLI’s local status protocol or hooks.
+
+## Supported CLIs
+
+Codex, Claude Code, OpenCode, Pi, GitHub Copilot CLI, Cursor CLI, Gemini CLI, Antigravity CLI, Cline, Kiro, and Amp. Swipe Notch looks for executables on your shell’s PATH and in common macOS install locations. Icons appear when a supported CLI is installed.
 
 ## Develop
 
@@ -41,5 +46,7 @@ Activity comes from terminal status messages and launch-scoped hooks. Swipe Notc
 ## Credits
 
 Swipe Notch uses [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the embedded terminal. The usage menu is inspired by [Omarchy’s Agents panel](https://github.com/omacom/omarchy/tree/main/shell/plugins/agents). The notch and activity interactions draw inspiration from [AppGram’s AgentNotch](https://github.com/appgram/agentnotch) and [ykushch’s NotchAgent](https://github.com/ykushch/notchagent).
+
+See [agent icon credits and licenses](Resources/AgentIcons/README.md).
 
 Released under the [MIT License](LICENSE).

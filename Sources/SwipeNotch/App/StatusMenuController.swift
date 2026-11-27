@@ -4,8 +4,11 @@ import AppKit
 final class StatusMenuController: NSObject, NSMenuDelegate {
     var onOpenAgent: ((TerminalAgent) -> Void)?
     var onTogglePanel: (() -> Void)?
+    var onMenuOpen: (() -> Void)?
     var onToggleGestures: (() -> Void)?
 
+    private var installed: [TerminalAgent] = []
+    private var launcher: NSMenu?
     private let usage = AgentUsage()
     private var usageItems: [NSMenuItem] = []
     private var refreshItem: NSMenuItem?
@@ -46,8 +49,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         let openAgents = menu.addItem(withTitle: "Open Agent", action: nil, keyEquivalent: "")
         let launcher = NSMenu(title: openAgents.title)
-        for agent in TerminalAgent.allCases { launcher.addItem(agentLauncher(agent)) }
+        self.launcher = launcher
         menu.setSubmenu(launcher, for: openAgents)
+        populateLauncher()
         let heading = menu.addItem(withTitle: "Agent Usage", action: nil, keyEquivalent: "")
         heading.isEnabled = false
         agentSectionStart = menu.items.count
@@ -63,17 +67,33 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        onMenuOpen?()
         usage.refreshIfNeeded()
+    }
+
+    func setInstalledAgents(_ agents: [InstalledAgent]) {
+        installed = agents.map(\.agent)
+        populateLauncher()
+        updateUsageMenu()
+    }
+
+    private func populateLauncher() {
+        guard let launcher else { return }
+        launcher.removeAllItems()
+        for (index, agent) in installed.enumerated() {
+            launcher.addItem(agentLauncher(agent, index: index))
+        }
+        launcher.supermenu?.items.first(where: { $0.submenu === launcher })?.isHidden = installed.isEmpty
     }
 
     private func updateUsageMenu() {
         guard let menu = statusItem?.menu else { return }
         usageItems.forEach { menu.removeItem($0) }
         usageItems.removeAll()
-        for agent in TerminalAgent.allCases {
+        for (index, agent) in installed.enumerated() {
             guard let snapshot = usage.snapshot(for: agent),
                   !snapshot.meters.isEmpty || snapshot.balance != nil else { continue }
-            usageItems.append(agentLauncher(agent))
+            usageItems.append(agentLauncher(agent, index: index))
             if agent == .pi, let provider = usage.piProvider {
                 usageItems.append(usageRow("Provider: \(provider.name) · CLI account shown", agent: agent, detail: true))
             }
@@ -104,9 +124,13 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         }
     }
 
-    private func agentLauncher(_ agent: TerminalAgent) -> NSMenuItem {
+    private func agentLauncher(_ agent: TerminalAgent, index: Int) -> NSMenuItem {
         let item = usageRow(agent.name, agent: agent)
-        item.image = NSImage(systemSymbolName: agent.symbol, accessibilityDescription: nil)
+        item.image = agent.icon
+        if let key = AgentShortcuts.key(at: index) {
+            item.keyEquivalent = key
+            item.keyEquivalentModifierMask = [.command, .option]
+        }
         item.toolTip = "Open \(agent.name) in the notch"
         return item
     }

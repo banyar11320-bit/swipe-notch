@@ -122,6 +122,7 @@ final class ActivityBadge: NSPanel {
         case .claude: color = .systemOrange
         case .opencode: color = .systemTeal
         case .pi: color = .systemPurple
+        default: color = .white
         }
         dot.layer?.backgroundColor = color.cgColor
         dot.frame = NSRect(x: 13, y: 12, width: 6, height: 6)
