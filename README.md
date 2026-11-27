@@ -2,6 +2,8 @@
 
 Pull down with four fingers to open a real terminal from your Mac’s notch. Pull down again to tuck it away. Codex starts by default, and you can switch between installed agents from the panel or the menu bar. Each agent keeps its own terminal session while you switch agents or hide the panel.
 
+![Swipe Notch open on macOS with the installed-agent icons above a live Codex terminal](docs/images/swipe-notch-codex.png)
+
 ## Get started
 
 You’ll need macOS 14 or later, Swift 6, and the command-line tools for the agents you want to use. A Mac trackpad enables the gesture. The menu bar and keyboard shortcut also work on displays without a physical notch.
@@ -17,6 +19,7 @@ The script creates and launches an ad-hoc-signed `dist/Swipe Notch.app`. Use **C
 ## Use it
 
 - **Four-finger pull down** opens or hides the panel. A short pull springs back. Swipe up remains available to macOS.
+- **Four-finger swipe left/right** moves to the next or previous installed agent while the panel is open. If macOS switches Spaces at the same time, change **Swipe between full-screen applications** to three fingers under **Trackpad → More Gestures**.
 - **Command–Option–Left/Right** switches between installed agents while the panel is open. Click an icon at the top left to jump directly to that agent.
 - **Open Agent** in the menu bar lists the same installed CLIs and their direct launch shortcuts. Use **Command–Option** with the displayed number while the menu or notch is open. The eleventh slot uses **]**.
 - **Agent Usage** shows reported remaining quota, reset times, and credits. Agents without reported quota or credits are omitted. Pi usage is attributed to its configured provider and, where supported, shows that provider’s CLI account.

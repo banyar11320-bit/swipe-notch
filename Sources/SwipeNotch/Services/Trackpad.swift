@@ -14,7 +14,7 @@ final class Trackpad {
     private typealias Flag = @convention(c) (UnsafeRawPointer) -> Bool
 
     static let shared = Trackpad()
-    var onPull: ((NotchPull) -> Void)?
+    var onGesture: ((NotchGesture) -> Void)?
 
     private let log = Logger(subsystem: "local.swipenotch", category: "trackpad")
     private var devices: CFArray?
@@ -47,9 +47,9 @@ final class Trackpad {
         DispatchQueue.main.async {
             let trackpad = Trackpad.shared
             guard trackpad.devices != nil else { return }
-            if let pull = trackpad.recognizers[deviceID, default: SwipeRecognizer()]
+            if let gesture = trackpad.recognizers[deviceID, default: SwipeRecognizer()]
                 .update(count: fingerCount, center: center, timestamp: timestamp) {
-                trackpad.onPull?(pull)
+                trackpad.onGesture?(gesture)
             }
         }
     }

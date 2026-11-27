@@ -90,14 +90,17 @@ final class NotchPanel: NSPanel {
             return
         }
         if installed.count > 1, event.keyCode == kVK_LeftArrow || event.keyCode == kVK_RightArrow {
-            let next = event.keyCode == kVK_RightArrow
-            let current = installed.firstIndex { $0.agent == selected } ?? (next ? -1 : 0)
-            let offset = next ? 1 : -1
-            let index = (current + offset + installed.count) % installed.count
-            select(installed[index])
+            cycleAgent(event.keyCode == kVK_RightArrow ? .next : .previous)
             return
         }
         super.sendEvent(event)
+    }
+
+    private func cycleAgent(_ direction: AgentDirection) {
+        guard isPresented, installed.count > 1 else { return }
+        let current = installed.firstIndex { $0.agent == selected } ?? (direction == .next ? -1 : 0)
+        let index = (current + direction.offset + installed.count) % installed.count
+        select(installed[index])
     }
 
     func reveal(agent: TerminalAgent? = nil) {
@@ -184,8 +187,10 @@ final class NotchPanel: NSPanel {
         return next
     }
 
-    func handlePull(_ event: NotchPull) {
+    func handleGesture(_ event: NotchGesture) {
         switch event {
+        case .switchAgent(let direction):
+            cycleAgent(direction)
         case .changed(let distance):
             lastPullUpdate = CACurrentMediaTime()
             if !pulling {
@@ -236,7 +241,7 @@ final class NotchPanel: NSPanel {
         let timer = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, CACurrentMediaTime() - self.lastPullUpdate > 0.40 else { return }
-                self.handlePull(.ended(commit: false))
+                self.handleGesture(.ended(commit: false))
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -272,7 +277,7 @@ final class NotchPanel: NSPanel {
 
     func dismiss() {
         guard isPresented, let geometry else {
-            handlePull(.ended(commit: false))
+            handleGesture(.ended(commit: false))
             return
         }
         stopTrackingPull()

@@ -31,7 +31,7 @@ final class SwipeNotchApp: NSObject, NSApplicationDelegate {
         menu.install()
         menu.startUsageUpdates()
         installHotKey()
-        Trackpad.shared.onPull = { [weak self] pull in self?.panel.handlePull(pull) }
+        Trackpad.shared.onGesture = { [weak self] gesture in self?.panel.handleGesture(gesture) }
         if UserDefaults.standard.object(forKey: "trackpadEnabled") as? Bool ?? true {
             setGestures(true)
         }
@@ -98,7 +98,7 @@ final class SwipeNotchApp: NSObject, NSApplicationDelegate {
         if enabled {
             gesturesEnabled = Trackpad.shared.start()
         } else {
-            panel.handlePull(.ended(commit: false))
+            panel.handleGesture(.ended(commit: false))
             Trackpad.shared.stop()
             gesturesEnabled = false
         }
