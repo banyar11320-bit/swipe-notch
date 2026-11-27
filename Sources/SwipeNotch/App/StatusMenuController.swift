@@ -4,6 +4,8 @@ import AppKit
 final class StatusMenuController: NSObject, NSMenuDelegate {
     var onOpenAgent: ((TerminalAgent) -> Void)?
     var onTogglePanel: (() -> Void)?
+    var onGuide: (() -> Void)?
+    var onSettings: (() -> Void)?
     var onMenuOpen: (() -> Void)?
     var onToggleGestures: (() -> Void)?
 
@@ -37,6 +39,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     @objc private func toggleGesturesFromMenu() { onToggleGestures?() }
 
+    @objc private func showSettings() { DispatchQueue.main.async { [weak self] in self?.onSettings?() } }
+
+    @objc private func showGuide() { DispatchQueue.main.async { [weak self] in self?.onGuide?() } }
+
     func install() {
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         status.button?.image = NSImage(systemSymbolName: "terminal", accessibilityDescription: "Swipe Notch")
@@ -58,6 +64,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         refreshItem = menu.addItem(withTitle: "Refresh Usage", action: #selector(refreshUsage), keyEquivalent: "")
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        menu.addItem(withTitle: "Gesture Guide…", action: #selector(showGuide), keyEquivalent: "")
         let quit = menu.addItem(withTitle: "Quit Swipe Notch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for item in menu.items where item.action != nil { item.target = self }
         quit.target = NSApp

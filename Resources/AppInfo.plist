@@ -8,6 +8,8 @@
     <string>local.swipenotch</string>
     <key>CFBundleName</key>
     <string>Swipe Notch</string>
+    <key>CFBundleIconFile</key>
+    <string>SwipeNotch.icns</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>

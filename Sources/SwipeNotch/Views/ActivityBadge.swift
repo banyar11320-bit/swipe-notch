@@ -3,7 +3,7 @@ import AppKit
 @MainActor
 final class ActivityBadge: NSPanel {
     private struct Entry {
-        let agent: TerminalAgent
+        let session: TerminalSessionKey
         let state: TerminalActivity
     }
 
@@ -11,13 +11,13 @@ final class ActivityBadge: NSPanel {
     private let stateLabel = NSTextField(labelWithString: "")
     private let spinner = NSProgressIndicator()
     private let dot = NSView()
-    private let onOpen: (TerminalAgent) -> Void
-    private var entries: [TerminalAgent: Entry] = [:]
-    private var expiry: [TerminalAgent: DispatchWorkItem] = [:]
-    private var showing: TerminalAgent?
+    private let onOpen: (TerminalSessionKey) -> Void
+    private var entries: [TerminalSessionKey: Entry] = [:]
+    private var expiry: [TerminalSessionKey: DispatchWorkItem] = [:]
+    private var showing: TerminalSessionKey?
     private var terminalVisible = false
 
-    init(onOpen: @escaping (TerminalAgent) -> Void) {
+    init(onOpen: @escaping (TerminalSessionKey) -> Void) {
         self.onOpen = onOpen
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: true)
@@ -59,16 +59,16 @@ final class ActivityBadge: NSPanel {
         refreshBadge()
     }
 
-    func record(_ state: TerminalActivity, for agent: TerminalAgent) {
-        expiry.removeValue(forKey: agent)?.cancel()
+    func record(_ state: TerminalActivity, for session: TerminalSessionKey) {
+        expiry.removeValue(forKey: session)?.cancel()
         if state == .idle {
-            entries[agent] = nil
+            entries[session] = nil
         } else {
-            entries[agent] = Entry(agent: agent, state: state)
+            entries[session] = Entry(session: session, state: state)
         }
         if state == .done {
-            let task = DispatchWorkItem { [weak self] in self?.record(.idle, for: agent) }
-            expiry[agent] = task
+            let task = DispatchWorkItem { [weak self] in self?.record(.idle, for: session) }
+            expiry[session] = task
             DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: task)
         }
         refreshBadge()
@@ -83,10 +83,11 @@ final class ActivityBadge: NSPanel {
     }
 
     private func refreshBadge() {
-        let ordered = TerminalAgent.allCases.compactMap { entries[$0] }
+        let ordered = entries.values.sorted { $0.session.directory.path < $1.session.directory.path }
         guard !terminalVisible,
               let entry = ordered.first(where: { $0.state == .blocked || $0.state == .error }) ??
                           ordered.first(where: { $0.state == .working }) ?? ordered.first,
+              let agent = entry.session.agent,
               let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main else {
             showing = nil
             spinner.stopAnimation(nil)
@@ -111,13 +112,13 @@ final class ActivityBadge: NSPanel {
         case .error: state = "Needs attention"
         }
         let extra = entries.count > 1 ? " +\(entries.count - 1)" : ""
-        titleLabel.stringValue = entry.agent.name + extra
+        titleLabel.stringValue = agent.name + extra
         stateLabel.stringValue = state
-        contentView?.toolTip = "\(entry.agent.name) · \(state). Click to open."
-        showing = entry.agent
+        contentView?.toolTip = "\(agent.name) · \(entry.session.directory.lastPathComponent) · \(state). Click to open."
+        showing = entry.session
 
         let color: NSColor
-        switch entry.agent {
+        switch agent {
         case .codex: color = .systemBlue
         case .claude: color = .systemOrange
         case .opencode: color = .systemTeal

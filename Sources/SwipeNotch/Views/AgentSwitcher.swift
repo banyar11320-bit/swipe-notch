@@ -37,6 +37,16 @@ final class AgentSwitcher: NSView {
             addSubview(button)
             buttons[agent] = button
         }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let step = min(NotchGeometry.agentButtonWidth, bounds.width / CGFloat(max(1, agents.count)))
+        for (index, agent) in agents.enumerated() {
+            buttons[agent]?.frame = NSRect(x: CGFloat(index) * step, y: 0, width: max(0, step - 2),
+                                          height: NotchGeometry.agentSwitcherHeight)
+        }
     }
 
     func setSelected(_ selected: TerminalAgent?) {

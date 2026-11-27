@@ -6,12 +6,15 @@ import OSLog
 @MainActor
 final class SwipeNotchApp: NSObject, NSApplicationDelegate {
     private let log = Logger(subsystem: "local.swipenotch", category: "app")
-    private lazy var panel = NotchPanel()
+    private let projects = ProjectStore()
+    private lazy var panel = NotchPanel(projects: projects)
+    private lazy var settings = ProjectSettings(store: projects)
     private let discovery = AgentDiscovery()
     private let menu = StatusMenuController()
     private var hotKey: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
     private var gesturesEnabled = false
+    private var showingGuide = false
     static func main() {
         let app = NSApplication.shared
         let delegate = SwipeNotchApp()
@@ -24,6 +27,10 @@ final class SwipeNotchApp: NSObject, NSApplicationDelegate {
         menu.onTogglePanel = { [weak self] in self?.togglePanel() }
         menu.onToggleGestures = { [weak self] in self?.toggleGestures() }
         menu.onOpenAgent = { [weak self] agent in self?.panel.reveal(agent: agent) }
+        menu.onGuide = { [weak self] in self?.showGuide() }
+        menu.onSettings = { [weak self] in self?.showSettings() }
+        panel.onProjectSettings = { [weak self] in self?.showSettings() }
+        projects.onChange = { [weak self] in self?.panel.updateProjects() }
         menu.onMenuOpen = { [weak self] in self?.discovery.refresh() }
         panel.onReveal = { [weak self] in self?.discovery.refresh() }
         discovery.onChange = { [weak self] installed in self?.updateAgents(installed) }
@@ -31,14 +38,30 @@ final class SwipeNotchApp: NSObject, NSApplicationDelegate {
         menu.install()
         menu.startUsageUpdates()
         installHotKey()
-        Trackpad.shared.onGesture = { [weak self] gesture in self?.panel.handleGesture(gesture) }
+        Trackpad.shared.onGesture = { [weak self] gesture in
+            guard let self, !self.showingGuide else { return }
+            self.panel.handleGesture(gesture)
+        }
         if UserDefaults.standard.object(forKey: "trackpadEnabled") as? Bool ?? true {
             setGestures(true)
         }
-        panel.reveal()
+        if GestureGuide.shouldShowAtLaunch {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.runGuide(allowSuppression: true)
+                self.panel.reveal()
+            }
+        } else {
+            panel.reveal()
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard !showingGuide else { return false }
+        if settings.isVisible {
+            settings.present()
+            return false
+        }
         panel.reveal()
         return false
     }
@@ -60,6 +83,31 @@ final class SwipeNotchApp: NSObject, NSApplicationDelegate {
         Trackpad.shared.stop()
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
+    }
+
+    private func showGuide() {
+        panel.dismiss(restoringFocus: false) { [weak self] in self?.runGuide(allowSuppression: false) }
+    }
+
+    private func runGuide(allowSuppression: Bool) {
+        guard !showingGuide else { return }
+        showingGuide = true
+        GestureGuide.show(allowSuppression: allowSuppression)
+        showingGuide = false
+    }
+
+    private func showSettings() {
+        panel.dismiss(restoringFocus: false) { [weak self] in
+            guard let self else { return }
+            self.settings.onClose = { [weak self] in
+                if self?.panel.isPresented == false { NSApp.setActivationPolicy(.accessory) }
+            }
+            self.settings.present()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard self?.settings.isVisible == true, !NSApp.isActive else { return }
+                NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: .init())
+            }
+        }
     }
 
     private func updateAgents(_ installed: [InstalledAgent]) {
@@ -85,6 +133,7 @@ final class SwipeNotchApp: NSObject, NSApplicationDelegate {
     }
 
     private func togglePanel() {
+        guard !showingGuide else { return }
         if panel.isPresented { panel.dismiss() } else { panel.reveal() }
     }
 

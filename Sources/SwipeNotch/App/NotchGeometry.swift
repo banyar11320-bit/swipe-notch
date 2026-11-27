@@ -23,25 +23,38 @@ struct NotchGeometry {
 
     static let agentButtonWidth: CGFloat = 27
     static let agentSwitcherHeight: CGFloat = 24
+    static let projectPickerWidth: CGFloat = 160
 
-    func agentSwitcherFrame(count: Int) -> NSRect {
-        let width = CGFloat(count) * Self.agentButtonWidth
+    func agentSwitcherFrame(count: Int, hasProjectPicker: Bool = false) -> NSRect {
+        let naturalWidth = CGFloat(count) * Self.agentButtonWidth
+        let width = hasProjectPicker && !fitsBesideNotch(width: naturalWidth)
+            ? min(naturalWidth, max(0, projectPickerFrame().minX - 34)) : naturalWidth
+        let height = Self.agentSwitcherHeight
+        let y = fitsBesideNotch(width: naturalWidth)
+            ? frame.height - (notchHeight + height) / 2
+            : frame.height - notchHeight - height - 7
+        return NSRect(x: 28, y: y, width: width, height: height)
+    }
+
+    func projectPickerFrame() -> NSRect {
+        let width = min(Self.projectPickerWidth, max(80, (frame.width - 70) / 3))
         let height = Self.agentSwitcherHeight
         let y = fitsBesideNotch(width: width)
             ? frame.height - (notchHeight + height) / 2
             : frame.height - notchHeight - height - 7
-        return NSRect(x: 28, y: y, width: width, height: height)
+        return NSRect(x: frame.width - width - 28, y: y, width: width, height: height)
     }
 
     private func fitsBesideNotch(width: CGFloat) -> Bool {
         notchHeight >= Self.agentSwitcherHeight && width + 36 <= (frame.width - notchWidth) / 2
     }
 
-    func terminalFrame(agentCount: Int = 0) -> NSRect {
+    func terminalFrame(agentCount: Int = 0, hasProjectPicker: Bool = false) -> NSRect {
         let bottom: CGFloat = 62
         let top = frame.height - notchHeight - 12
         let width = CGFloat(agentCount) * Self.agentButtonWidth
-        let needsRow = agentCount > 0 && !fitsBesideNotch(width: width)
+        let needsRow = (agentCount > 0 && !fitsBesideNotch(width: width))
+            || (hasProjectPicker && projectPickerFrame().minY < frame.height - notchHeight)
         return NSRect(x: 28, y: bottom, width: frame.width - 56,
                       height: top - bottom - (needsRow ? Self.agentSwitcherHeight + 3 : 0))
     }

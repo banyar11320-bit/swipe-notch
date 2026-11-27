@@ -20,10 +20,13 @@ The script creates and launches an ad-hoc-signed `dist/Swipe Notch.app`. Use **C
 
 ## Use it
 
+A native gesture guide appears on launch until you choose **Don’t show again**. Open it any time from the menu bar.
+
 - **Four-finger pull down** opens or hides the panel. A short pull springs back. Swipe up remains available to macOS.
 - **Four-finger swipe left/right** moves to the next or previous installed agent while the panel is open. If macOS switches Spaces at the same time, change **Swipe between full-screen applications** to three fingers under **Trackpad → More Gestures**.
 - **Command–Option–Left/Right** switches between installed agents while the panel is open. Click an icon at the top left to jump directly to that agent.
 - **Open Agent** in the menu bar lists the same installed CLIs and their direct launch shortcuts. Use **Command–Option** with the displayed number while the menu or notch is open. The eleventh slot uses **]**.
+- **Projects** can be added in **Swipe Notch → Settings…** or **Manage Projects…** in the top-right picker. Select a folder to open the current agent there. Each agent remembers its own folder. Press **Command–D** to start another session in that agent’s current folder, and choose its session from the same picker. Press **Command–W** or choose **Close Session** to end the current session.
 - **Agent Usage** shows reported remaining quota, reset times, and credits. Agents without reported quota or credits are omitted. Pi usage is attributed to its configured provider and, where supported, shows that provider’s CLI account.
 - **Activity** shows a small badge near the notch while a terminal launched by Swipe Notch is working, waiting for input, or has just finished. Click it to reopen that agent. Support depends on the CLI’s local status protocol or hooks.
 

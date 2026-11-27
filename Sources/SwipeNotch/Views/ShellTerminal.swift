@@ -10,13 +10,14 @@ final class ShellTerminal: LocalProcessTerminalView {
     private var activityTimer: Timer?
     private var lastActivity = TerminalActivity.idle
 
-    func startShell(with installed: InstalledAgent?) {
+    func startShell(with installed: InstalledAgent?, directory: URL) {
         var environment = ProcessInfo.processInfo.environment
         let account = getpwuid(getuid())?.pointee
         let shell = account?.pw_shell.map { String(cString: $0) } ?? "/bin/zsh"
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         environment["SHELL"] = shell
         environment["HOME"] = home
+        environment["SWIPE_NOTCH_WORKSPACE"] = directory.path
         environment["TERM"] = "xterm-256color"
         environment["COLORTERM"] = "truecolor"
         environment["PATH"] = TerminalAgent.searchPath(environment["PATH"])
@@ -26,6 +27,12 @@ final class ShellTerminal: LocalProcessTerminalView {
         // Launch the selected agent in a login environment, then leave a shell available
         // when the user exits the agent or the command cannot start.
         let launch = """
+            if ! cd -- "$SWIPE_NOTCH_WORKSPACE"; then
+                print -u2 'Swipe Notch could not open the project folder.'
+                cd -- "$HOME"
+                exec "$SHELL" -l
+            fi
+            unset SWIPE_NOTCH_WORKSPACE
             if (( $# )); then
                 "$@"
             fi
@@ -39,7 +46,7 @@ final class ShellTerminal: LocalProcessTerminalView {
             executable: "/bin/zsh",
             args: ["-lic", launch, "swipe-notch"] + command,
             environment: environment.map { "\($0.key)=\($0.value)" },
-            currentDirectory: home
+            currentDirectory: directory.path
         )
     }
 

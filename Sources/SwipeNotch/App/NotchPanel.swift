@@ -11,12 +11,23 @@ final class NotchPanel: NSPanel {
     private var installed: [InstalledAgent] = []
     private var selected: TerminalAgent?
     private let switcher = AgentSwitcher()
-    private var shell: ShellTerminal?
-    private lazy var activityBadge = ActivityBadge { [weak self] agent in self?.reveal(agent: agent) }
-    private var terminals: [TerminalAgent: ShellTerminal] = [:]
-    private var terminal: ShellTerminal? { selected.map { terminals[$0] } ?? shell }
+    private let projects: ProjectStore
+    private let projectPicker = ProjectPicker()
+    var onProjectSettings: (() -> Void)?
+    private lazy var activityBadge = ActivityBadge { [weak self] session in
+        guard let self else { return }
+        let folder = session.directory == ProjectStore.home ? nil : session.directory
+        guard folder.map({ self.projects.folders.contains($0) && ProjectStore.isAvailable($0) }) ?? true else { return }
+        self.projects.select(folder, for: session.agent)
+        self.reveal(agent: session.agent)
+        self.activateSession(session)
+    }
+    private var terminals: [TerminalSessionKey: ShellTerminal] = [:]
+    private var sessionOrder: [TerminalSessionKey] = []
+    private var activeSession: TerminalSessionKey?
+    private var terminal: ShellTerminal? { activeSession.flatMap { terminals[$0] } }
     private var previousApp: NSRunningApplication?
-    private var savedPresentationOptions: NSApplication.PresentationOptions?
+    private var savedPresentation: (options: NSApplication.PresentationOptions, policy: NSApplication.ActivationPolicy)?
     private var geometry: NotchGeometry?
     private var transition = 0
     private var pulling = false
@@ -48,7 +59,8 @@ final class NotchPanel: NSPanel {
         frameRect
     }
 
-    init() {
+    init(projects: ProjectStore) {
+        self.projects = projects
         super.init(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
         isOpaque = false
         backgroundColor = .clear
@@ -64,6 +76,24 @@ final class NotchPanel: NSPanel {
         container.layer?.mask = silhouette
         contentView = container
         container.addSubview(switcher)
+        container.addSubview(projectPicker)
+        projectPicker.onSelect = { [weak self] folder in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.projects.select(folder, for: self.selected)
+                self.focusTerminal()
+            }
+        }
+        projectPicker.onSession = { [weak self] session in
+            DispatchQueue.main.async { self?.activateSession(session) }
+        }
+        projectPicker.onCloseSession = { [weak self] in
+            DispatchQueue.main.async { self?.closeActiveSession() }
+        }
+        projectPicker.onSettings = { [weak self] in
+            DispatchQueue.main.async { self?.onProjectSettings?() }
+        }
+        updateProjects()
         switcher.onSelect = { [weak self] agent in self?.reveal(agent: agent) }
     }
 
@@ -79,6 +109,24 @@ final class NotchPanel: NSPanel {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown,
+           event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
+            switch event.charactersIgnoringModifiers {
+            case ",":
+                onProjectSettings?()
+                return
+            case "w":
+                if !event.isARepeat { closeActiveSession() }
+                return
+            case "d":
+                if !event.isARepeat, let agent = installed.first(where: { $0.agent == selected }) {
+                    select(agent, duplicate: true)
+                }
+                return
+            default:
+                break
+            }
+        }
         guard event.type == .keyDown, isPresented,
               event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command, .option] else {
             super.sendEvent(event)
@@ -111,6 +159,7 @@ final class NotchPanel: NSPanel {
             return
         }
         onReveal?()
+        updateProjects()
         guard let next = prepareGeometry() else { return }
         let start = currentPath ?? next.path(progress: 0)
         stopTrackingPull()
@@ -126,14 +175,21 @@ final class NotchPanel: NSPanel {
         requestKeyboardFocus()
     }
 
-    private func select(_ installedAgent: InstalledAgent?) {
+    private func select(_ installedAgent: InstalledAgent?, duplicate: Bool = false) {
         guard let geometry else { return }
-        terminal?.isHidden = true
         let agent = installedAgent?.agent
-        selected = agent
-        switcher.setSelected(agent)
+        let directory = projects.folder(for: agent) ?? ProjectStore.home
+        let existing = sessionOrder.last { $0.agent == agent && $0.directory == directory }
+        let currentMatches = activeSession?.agent == agent && activeSession?.directory == directory
+        let resume = currentMatches ? activeSession : existing
+        let session = (!duplicate ? resume.flatMap { terminals[$0] == nil ? nil : $0 } : nil)
+            ?? TerminalSessionKey(agent: agent, directory: directory)
+        terminal?.isHidden = true
+        activeSession = session
+        selected = session.agent
+        switcher.setSelected(session.agent)
 
-        let frame = geometry.terminalFrame(agentCount: installed.count)
+        let frame = geometry.terminalFrame(agentCount: installed.count, hasProjectPicker: true)
         if let terminal {
             terminal.frame = frame
             terminal.isHidden = false
@@ -143,29 +199,76 @@ final class NotchPanel: NSPanel {
                 ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
             view.nativeBackgroundColor = Self.surface
             view.nativeForegroundColor = NSColor(srgbRed: 0.87, green: 0.89, blue: 0.93, alpha: 1)
-            if let agent {
-                view.onActivity = { [weak self] activity in self?.activityBadge.record(activity, for: agent) }
-                terminals[agent] = view
-            } else {
-                shell = view
+            if session.agent != nil {
+                view.onActivity = { [weak self] activity in self?.activityBadge.record(activity, for: session) }
             }
-            view.onExit = { [weak self, weak view] in
-                guard let self, let view else { return }
-                if self.terminal === view { self.dismiss() }
-                if let agent, self.terminals[agent] === view { self.terminals[agent] = nil }
-                if self.shell === view { self.shell = nil }
-                view.removeFromSuperview()
-            }
+            terminals[session] = view
+            sessionOrder.append(session)
+            view.onExit = { [weak self] in self?.removeSession(session, stopProcess: false) }
             container.addSubview(view, positioned: .below, relativeTo: switcher)
-            view.startShell(with: installedAgent)
+            view.startShell(with: installedAgent, directory: directory)
         }
+        refreshProjectPicker()
         focusTerminal()
+    }
+
+    private func closeActiveSession() {
+        guard isPresented, let activeSession else { return }
+        removeSession(activeSession, stopProcess: true)
+    }
+
+    private func removeSession(_ session: TerminalSessionKey, stopProcess: Bool) {
+        guard let view = terminals.removeValue(forKey: session) else { return }
+        sessionOrder.removeAll { $0 == session }
+        activityBadge.record(.idle, for: session)
+        if stopProcess { view.stopShell() }
+        view.removeFromSuperview()
+        if activeSession == session {
+            activeSession = nil
+            if let next = sessionOrder.last(where: { $0.agent == session.agent && $0.directory == session.directory }) {
+                activateSession(next)
+            } else {
+                dismiss()
+                refreshProjectPicker()
+            }
+        } else {
+            refreshProjectPicker()
+        }
+    }
+
+    private func activateSession(_ session: TerminalSessionKey) {
+        guard let view = terminals[session], let geometry else { return }
+        terminal?.isHidden = true
+        activeSession = session
+        selected = session.agent
+        switcher.setSelected(selected)
+        view.frame = geometry.terminalFrame(agentCount: installed.count, hasProjectPicker: true)
+        view.isHidden = false
+        refreshProjectPicker()
+        focusTerminal()
+    }
+
+    private func refreshProjectPicker() {
+        let folder = projects.folder(for: selected)
+        let directory = folder ?? ProjectStore.home
+        let sessions = sessionOrder.filter { $0.agent == selected && $0.directory == directory }
+        projectPicker.update(folders: projects.folders.filter(ProjectStore.isAvailable), selected: folder,
+                             sessions: sessions, current: activeSession)
+    }
+
+    func updateProjects() {
+        refreshProjectPicker()
+        let directory = projects.folder(for: selected) ?? ProjectStore.home
+        guard isPresented, activeSession?.directory != directory else { return }
+        let agent = installed.first { $0.agent == selected } ?? installed.first
+        select(agent)
     }
 
     private func layoutContents() {
         guard let geometry else { return }
-        switcher.frame = geometry.agentSwitcherFrame(count: installed.count)
-        terminal?.frame = geometry.terminalFrame(agentCount: installed.count)
+        switcher.frame = geometry.agentSwitcherFrame(count: installed.count, hasProjectPicker: true)
+        projectPicker.frame = geometry.projectPickerFrame()
+        terminal?.frame = geometry.terminalFrame(agentCount: installed.count, hasProjectPicker: true)
     }
 
     private var currentPath: CGPath? {
@@ -275,18 +378,20 @@ final class NotchPanel: NSPanel {
         }
     }
 
-    func dismiss() {
+    func dismiss(restoringFocus: Bool = true, completion: (() -> Void)? = nil) {
         guard isPresented, let geometry else {
             handleGesture(.ended(commit: false))
+            completion?()
             return
         }
         stopTrackingPull()
         isPresented = false
-        let restoreFocus = isKeyWindow && NSApp.isActive
+        let restoreFocus = restoringFocus && isKeyWindow && NSApp.isActive
         let start = currentPath ?? geometry.path(progress: 1)
         hasShadow = false
         animate(from: start, to: geometry.path(progress: 0), closing: true) { [weak self] in
             self?.finishCollapse(restoreFocus: restoreFocus)
+            completion?()
         }
     }
 
@@ -305,21 +410,20 @@ final class NotchPanel: NSPanel {
         stopTrackingPull()
         endFocusMode()
         terminals.values.forEach { $0.stopShell() }
-        shell?.stopShell()
     }
 
     private func beginFocusMode() {
-        guard savedPresentationOptions == nil else { return }
-        savedPresentationOptions = NSApp.presentationOptions
+        guard savedPresentation == nil else { return }
+        savedPresentation = (NSApp.presentationOptions, NSApp.activationPolicy())
         NSApp.setActivationPolicy(.regular)
         NSApp.presentationOptions = [.autoHideMenuBar, .autoHideDock]
     }
 
     private func endFocusMode() {
-        guard let savedPresentationOptions else { return }
-        NSApp.presentationOptions = savedPresentationOptions
-        self.savedPresentationOptions = nil
-        NSApp.setActivationPolicy(.accessory)
+        guard let savedPresentation else { return }
+        NSApp.presentationOptions = savedPresentation.options
+        self.savedPresentation = nil
+        NSApp.setActivationPolicy(savedPresentation.policy)
     }
 
     private func animate(from start: CGPath, to end: CGPath, closing: Bool = false,
@@ -329,15 +433,15 @@ final class NotchPanel: NSPanel {
         let animation: CABasicAnimation
         if closing {
             let collapse = CABasicAnimation(keyPath: "path")
-            collapse.duration = 0.27
+            collapse.duration = 0.18
             collapse.timingFunction = CAMediaTimingFunction(controlPoints: 0.31, 0.07, 0.46, 1)
             animation = collapse
         } else {
             let spring = CASpringAnimation(keyPath: "path")
             spring.mass = 0.78
-            spring.stiffness = 315
-            spring.damping = 22
-            spring.duration = spring.settlingDuration
+            spring.stiffness = 525
+            spring.damping = 34
+            spring.duration = min(0.30, spring.settlingDuration)
             animation = spring
         }
         animation.fromValue = start

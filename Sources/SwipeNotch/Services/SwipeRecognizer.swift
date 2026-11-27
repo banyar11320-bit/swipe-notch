@@ -49,9 +49,9 @@ struct SwipeRecognizer {
                 finished = true
                 return nil
             }
-            if down > 0.028, down > 1.6 * abs(horizontal) {
+            if down > 0.022, down > 1.6 * abs(horizontal) {
                 axis = .vertical
-            } else if abs(horizontal) > 0.045, abs(horizontal) > 1.6 * abs(down) {
+            } else if abs(horizontal) > 0.032, abs(horizontal) > 1.6 * abs(down) {
                 axis = .horizontal
             }
         }
@@ -70,9 +70,9 @@ struct SwipeRecognizer {
     private func release(count: Int) -> NotchGesture? {
         switch axis {
         case .vertical:
-            return .ended(commit: count < 4 && distance >= 0.12)
+            return .ended(commit: count < 4 && distance >= 0.09)
         case .horizontal:
-            guard count < 4, abs(distance) >= 0.14 else { return nil }
+            guard count < 4, abs(distance) >= 0.10 else { return nil }
             // Swiping left brings in the next agent, like moving to the next page.
             return .switchAgent(distance < 0 ? .next : .previous)
         case nil:
