@@ -123,6 +123,9 @@ final class NotchPanel: NSPanel {
                     select(agent, duplicate: true)
                 }
                 return
+            case "v":
+                terminal?.paste(self)
+                return
             default:
                 break
             }
