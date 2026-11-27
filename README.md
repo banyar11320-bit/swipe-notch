@@ -2,7 +2,9 @@
 
 Pull down with four fingers to open a real terminal from your Mac’s notch. Pull down again to tuck it away. Codex starts by default, and you can switch between installed agents from the panel or the menu bar. Each agent keeps its own terminal session while you switch agents or hide the panel.
 
-![Swipe Notch open on macOS with the installed-agent icons above a live Codex terminal](docs/images/swipe-notch-codex.png)
+![Screen recording of Swipe Notch opening a Codex terminal and folding back into the notch](docs/images/swipe-notch-demo.gif)
+
+[View the still screenshot](docs/images/swipe-notch-codex.png)
 
 ## Get started
 
