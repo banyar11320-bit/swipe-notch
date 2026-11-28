@@ -14,7 +14,7 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass
-from typing import Iterable, Iterator, Optional, Sequence
+from typing import Callable, Iterable, Iterator, Optional, Sequence
 
 SWIPE_RE = re.compile(
     r"^\s*[-+]?(?P<device>event\d+)\s+"
@@ -79,8 +79,13 @@ def iter_events(lines: Iterable[str]) -> Iterator[SwipeEvent]:
 
 def stream_debug_events(
     command: Sequence[str] = ("libinput", "debug-events"),
+    on_process: Optional[Callable[[subprocess.Popen], None]] = None,
 ) -> Iterator[SwipeEvent]:
-    """Run libinput and yield swipe events until the process stops."""
+    """Run libinput and yield swipe events until the process stops.
+
+    ``on_process`` receives the Popen object so callers can stop the
+    subprocess from another thread.
+    """
     process = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
@@ -90,6 +95,8 @@ def stream_debug_events(
     assert process.stdout is not None
 
     try:
+        if on_process is not None:
+            on_process(process)
         yield from iter_events(process.stdout)
     finally:
         if process.poll() is None:
