@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import os
 import sys
+from dataclasses import dataclass
+from typing import Optional, Sequence
 
 # GTK3 cannot position top-level windows under native Wayland; the compositor
 # owns placement. Force X11 so move() works, which means XWayland on a Wayland
@@ -19,6 +21,8 @@ gi.require_version("Vte", "2.91")
 
 from gi.repository import Gdk, Gio, GLib, Gtk, Vte
 
+from agents import detect_agents
+
 WINDOW_WIDTH = 800
 WINDOW_HEIGHT = 400
 
@@ -28,12 +32,41 @@ def top_center_x(screen_width: int, window_width: int) -> int:
     return max(0, (screen_width - window_width) // 2)
 
 
+@dataclass(frozen=True)
+class SessionSpec:
+    """The label and command for one terminal session."""
+
+    name: str
+    command: tuple[str, ...]
+
+
+def build_session_specs(
+    agents: Sequence[tuple[str, str]],
+    shell: str,
+) -> list[SessionSpec]:
+    """Build one terminal per installed agent, or a shell fallback."""
+    if agents:
+        return [SessionSpec(name, (path,)) for name, path in agents]
+    return [SessionSpec("Shell", (shell,))]
+
+
+@dataclass
+class TerminalSession:
+    """One persistent VTE terminal and its spawn state."""
+
+    spec: SessionSpec
+    terminal: Vte.Terminal
+    spawned: bool = False
+    spawn_pending: bool = False
+
+
 class NotchWindow(Gtk.Window):
     """Terminal panel anchored to the top center of the primary monitor."""
 
     def __init__(self) -> None:
         super().__init__(title="Swipe Notch")
         self._destroyed = False
+        self._sessions: list[TerminalSession] = []
 
         self.set_default_size(WINDOW_WIDTH, WINDOW_HEIGHT)
         self.set_resizable(False)
@@ -43,11 +76,24 @@ class NotchWindow(Gtk.Window):
         self.set_skip_pager_hint(True)
         self.set_position(Gtk.WindowPosition.NONE)
 
-        self.terminal = Vte.Terminal()
-        self.terminal.set_hexpand(True)
-        self.terminal.set_vexpand(True)
-        self.terminal.connect("child-exited", self._on_child_exited)
-        self.terminal.connect("key-press-event", self._on_key_press)
+        shell = os.environ.get("SHELL") or "/bin/bash"
+        agents = detect_agents(os.environ.get("PATH", ""))
+        specs = build_session_specs(agents, shell)
+
+        self._stack = Gtk.Stack()
+        self._stack.set_transition_type(Gtk.StackTransitionType.NONE)
+
+        for index, spec in enumerate(specs):
+            terminal = self._create_terminal()
+            session = TerminalSession(spec=spec, terminal=terminal)
+            self._sessions.append(session)
+            self._stack.add_titled(terminal, f"session-{index}", spec.name)
+            terminal.connect("child-exited", self._on_child_exited, session)
+
+        self._stack.connect(
+            "notify::visible-child",
+            self._on_visible_child_changed,
+        )
 
         top_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         top_bar.set_margin_top(6)
@@ -65,31 +111,44 @@ class NotchWindow(Gtk.Window):
         top_bar.pack_start(title, True, True, 0)
         top_bar.pack_end(close_button, False, False, 0)
 
+        self._switcher: Optional[Gtk.StackSwitcher] = None
+        if agents:
+            self._switcher = Gtk.StackSwitcher()
+            self._switcher.set_stack(self._stack)
+            self._switcher.set_halign(Gtk.Align.START)
+            self._switcher.set_margin_start(8)
+            self._switcher.set_margin_end(8)
+            self._switcher.set_margin_bottom(6)
+
         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         layout.pack_start(top_bar, False, False, 0)
+        if self._switcher is not None:
+            layout.pack_start(self._switcher, False, False, 0)
         layout.pack_start(
             Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL),
             False,
             False,
             0,
         )
-        layout.pack_start(self.terminal, True, True, 0)
+        layout.pack_start(self._stack, True, True, 0)
         self.add(layout)
 
         self.connect("key-press-event", self._on_key_press)
         self.connect("destroy", self._on_destroy)
 
-        self._spawn_shell()
+        first = self._sessions[0]
+        self._stack.set_visible_child(first.terminal)
+        self._ensure_spawned(first)
 
     def show_panel(self) -> None:
-        """Show, raise, and focus the panel."""
+        """Show, raise, and focus the current terminal."""
         self.show_all()
         self._place_top_center()
         self.present()
-        self.terminal.grab_focus()
+        self._focus_current_terminal()
 
     def hide_panel(self) -> None:
-        """Hide the panel without stopping the shell."""
+        """Hide the panel without stopping any terminal session."""
         self.hide()
 
     def toggle_panel(self) -> None:
@@ -98,6 +157,13 @@ class NotchWindow(Gtk.Window):
             self.hide_panel()
         else:
             self.show_panel()
+
+    def _create_terminal(self) -> Vte.Terminal:
+        terminal = Vte.Terminal()
+        terminal.set_hexpand(True)
+        terminal.set_vexpand(True)
+        terminal.connect("key-press-event", self._on_key_press)
+        return terminal
 
     def _place_top_center(self) -> None:
         display = Gdk.Display.get_default()
@@ -113,18 +179,42 @@ class NotchWindow(Gtk.Window):
         x = geometry.x + top_center_x(geometry.width, window_width)
         self.move(x, geometry.y)
 
-    def _spawn_shell(self) -> bool:
-        if self._destroyed:
+    def _current_session(self) -> Optional[TerminalSession]:
+        return self._session_for_terminal(self._stack.get_visible_child())
+
+    def _session_for_terminal(self, terminal) -> Optional[TerminalSession]:
+        for session in self._sessions:
+            if session.terminal is terminal:
+                return session
+        return None
+
+    def _focus_current_terminal(self) -> None:
+        session = self._current_session()
+        if session is None:
+            return
+        self._ensure_spawned(session)
+        session.terminal.grab_focus()
+
+    def _on_visible_child_changed(self, stack, _pspec) -> None:
+        session = self._current_session()
+        if session is None:
+            return
+        self._ensure_spawned(session)
+        if self.get_visible():
+            session.terminal.grab_focus()
+
+    def _ensure_spawned(self, session: TerminalSession) -> bool:
+        if self._destroyed or session.spawned or session.spawn_pending:
             return False
 
-        shell = os.environ.get("SHELL") or "/bin/bash"
+        session.spawn_pending = True
         home = os.path.expanduser("~")
         envv = [f"{key}={value}" for key, value in os.environ.items()]
 
-        self.terminal.spawn_async(
+        session.terminal.spawn_async(
             Vte.PtyFlags.DEFAULT,
             home,
-            [shell],
+            list(session.spec.command),
             envv,
             GLib.SpawnFlags.DEFAULT,
             None,
@@ -132,16 +222,33 @@ class NotchWindow(Gtk.Window):
             -1,
             Gio.Cancellable(),
             self._on_spawn_complete,
+            session,
         )
         return False
 
     def _on_spawn_complete(self, terminal, pid, error, user_data=None) -> None:
-        if error is not None:
-            print(f"Could not start shell: {error.message}", file=sys.stderr)
+        session = user_data
+        if not isinstance(session, TerminalSession):
+            return
 
-    def _on_child_exited(self, terminal, status) -> None:
-        if not self._destroyed:
-            GLib.idle_add(self._spawn_shell)
+        session.spawn_pending = False
+        if error is not None:
+            print(
+                f"Could not start {session.spec.name}: {error.message}",
+                file=sys.stderr,
+            )
+            return
+        session.spawned = True
+
+    def _on_child_exited(self, terminal, status, session) -> None:
+        session.spawned = False
+        if self._destroyed:
+            return
+
+        # Respawn only the terminal the user is looking at. Hidden sessions
+        # are restarted the next time they are selected.
+        if self._stack.get_visible_child() is session.terminal:
+            GLib.idle_add(self._ensure_spawned, session)
 
     def _on_close_clicked(self, button) -> None:
         self.hide_panel()

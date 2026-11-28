@@ -2,7 +2,31 @@
 
 import unittest
 
-from notch_window import top_center_x
+from notch_window import SessionSpec, build_session_specs, top_center_x
+
+
+class BuildSessionSpecsTests(unittest.TestCase):
+    def test_installed_agents_become_sessions_in_order(self):
+        specs = build_session_specs(
+            [
+                ("Codex", "/opt/bin/codex"),
+                ("Claude Code", "/opt/bin/claude"),
+            ],
+            "/bin/bash",
+        )
+
+        self.assertEqual(
+            specs,
+            [
+                SessionSpec("Codex", ("/opt/bin/codex",)),
+                SessionSpec("Claude Code", ("/opt/bin/claude",)),
+            ],
+        )
+
+    def test_no_agents_falls_back_to_shell(self):
+        specs = build_session_specs([], "/bin/zsh")
+
+        self.assertEqual(specs, [SessionSpec("Shell", ("/bin/zsh",))])
 
 
 class TopCenterXTests(unittest.TestCase):
