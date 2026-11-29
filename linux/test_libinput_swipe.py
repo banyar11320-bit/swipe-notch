@@ -3,7 +3,12 @@
 import sys
 import unittest
 
-from libinput_swipe import iter_events, parse_line, stream_debug_events
+from libinput_swipe import (
+    build_debug_events_command,
+    iter_events,
+    parse_line,
+    stream_debug_events,
+)
 
 # The exact lines from the task description.
 EXACT_LINE = " event6 GESTURE_SWIPE_UPDATE +3.007s 4  3.28/38.50 (...)"
@@ -167,6 +172,21 @@ class IterEventsTests(unittest.TestCase):
             ["begin", "update", "update", "end"],
         )
         self.assertEqual([event.fingers for event in events], [4, 4, 4, 4])
+
+
+class BuildDebugEventsCommandTests(unittest.TestCase):
+    def test_uses_stdbuf_line_buffering_when_available(self):
+        command = build_debug_events_command("/usr/bin/stdbuf")
+
+        self.assertEqual(
+            command,
+            ["/usr/bin/stdbuf", "-oL", "libinput", "debug-events"],
+        )
+
+    def test_falls_back_to_plain_libinput_without_stdbuf(self):
+        command = build_debug_events_command(None)
+
+        self.assertEqual(command, ["libinput", "debug-events"])
 
 
 class StreamDebugEventsTests(unittest.TestCase):

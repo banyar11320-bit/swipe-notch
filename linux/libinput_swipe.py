@@ -11,9 +11,11 @@ Only swipe events are printed; every other libinput line is ignored.
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Callable, Iterable, Iterator, Optional, Sequence
 
 SWIPE_RE = re.compile(
@@ -77,15 +79,44 @@ def iter_events(lines: Iterable[str]) -> Iterator[SwipeEvent]:
             yield event
 
 
+def build_debug_events_command(stdbuf_path: Optional[str]) -> list[str]:
+    """Build the libinput command, using stdbuf when it is available."""
+    if stdbuf_path:
+        return [stdbuf_path, "-oL", "libinput", "debug-events"]
+    return ["libinput", "debug-events"]
+
+
+@lru_cache(maxsize=1)
+def _warn_missing_stdbuf() -> None:
+    print(
+        "stdbuf not found; libinput output may be block-buffered, so "
+        "gesture events may arrive late.",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
 def stream_debug_events(
-    command: Sequence[str] = ("libinput", "debug-events"),
+    command: Optional[Sequence[str]] = None,
     on_process: Optional[Callable[[subprocess.Popen], None]] = None,
 ) -> Iterator[SwipeEvent]:
     """Run libinput and yield swipe events until the process stops.
 
+    If ``command`` is omitted, ``stdbuf -oL`` is used when available so
+    libinput line-buffers its output through the pipe.
+
     ``on_process`` receives the Popen object so callers can stop the
     subprocess from another thread.
     """
+    if command is None:
+        if shutil.which("libinput") is None:
+            raise FileNotFoundError("libinput")
+
+        stdbuf = shutil.which("stdbuf")
+        command = build_debug_events_command(stdbuf)
+        if stdbuf is None:
+            _warn_missing_stdbuf()
+
     process = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
