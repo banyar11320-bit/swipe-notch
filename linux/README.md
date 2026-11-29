@@ -3,9 +3,9 @@
 Swipe Notch is a GTK3 + VTE panel for Linux. A four-finger pull-down on the
 touchpad shows or hides it. It runs an installed AI agent CLI in a real
 terminal, with buttons to switch between installed agents. Each agent keeps
-its own session while the panel is hidden or another agent is selected. Esc
-or the Close button hides the panel. If no agent is installed, it runs
-`$SHELL`.
+its own session while the panel is hidden or another agent is selected.
+Ctrl+Shift+W or the Close button hides the panel. If no agent is installed,
+it runs `$SHELL`.
 
 Supported agents: Codex, Claude Code, OpenCode, Pi, GitHub Copilot, Cursor,
 Gemini CLI, Antigravity, Cline, Kiro, and Amp.
@@ -34,9 +34,13 @@ root with `python3 -m unittest discover -s linux -v`.
 
 Pull down with four fingers to show or hide the panel. When agents are
 installed, a row of buttons above the terminal switches between them. Each
-agent keeps its own terminal session while hidden or switched. Esc or the
-Close button hides the panel. With no installed agent, the terminal runs
-`$SHELL`.
+agent keeps its own terminal session while hidden or switched. Ctrl+Shift+W
+or the Close button hides the panel. With no installed agent, the terminal
+runs `$SHELL`.
+
+In the terminal, Ctrl+Shift+C or Ctrl+Insert copies the selection, and
+Ctrl+Shift+V or Shift+Insert pastes. Esc is passed through to the agent, so
+agent prompts that use Esc keep working.
 
 The pull-down is decided on total unaccelerated vertical distance
 (`THRESHOLD_UDY` in `swipe_recognizer.py`, default `120`). Unaccelerated

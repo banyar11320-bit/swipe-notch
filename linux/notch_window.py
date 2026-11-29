@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from dataclasses import dataclass
 from typing import Optional, Sequence
 
@@ -25,11 +26,40 @@ from agents import detect_agents
 
 WINDOW_WIDTH = 800
 WINDOW_HEIGHT = 400
+EARLY_EXIT_THRESHOLD_SECONDS = 3.0
 
 
 def top_center_x(screen_width: int, window_width: int) -> int:
     """Return the left edge that centers a window on a screen."""
     return max(0, (screen_width - window_width) // 2)
+
+
+def should_auto_respawn(
+    spawn_time: float,
+    exit_time: float,
+    threshold: float = EARLY_EXIT_THRESHOLD_SECONDS,
+) -> bool:
+    """Return whether a process ran long enough to restart automatically."""
+    return exit_time - spawn_time > threshold
+
+
+def key_action(keyval: int, state: int) -> Optional[str]:
+    """Map a key press to a terminal clipboard or panel action."""
+    control = bool(state & Gdk.ModifierType.CONTROL_MASK)
+    shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
+
+    if control and shift:
+        if keyval in (Gdk.KEY_c, Gdk.KEY_C):
+            return "copy"
+        if keyval in (Gdk.KEY_v, Gdk.KEY_V):
+            return "paste"
+        if keyval in (Gdk.KEY_w, Gdk.KEY_W):
+            return "hide"
+    elif shift and keyval == Gdk.KEY_Insert:
+        return "paste"
+    elif control and keyval == Gdk.KEY_Insert:
+        return "copy"
+    return None
 
 
 @dataclass(frozen=True)
@@ -58,6 +88,8 @@ class TerminalSession:
     terminal: Vte.Terminal
     spawned: bool = False
     spawn_pending: bool = False
+    spawn_time: Optional[float] = None
+    early_exit: bool = False
 
 
 class NotchWindow(Gtk.Window):
@@ -199,12 +231,20 @@ class NotchWindow(Gtk.Window):
         session = self._current_session()
         if session is None:
             return
-        self._ensure_spawned(session)
+        if session.early_exit:
+            self._restart_early_exit(session)
+        else:
+            self._ensure_spawned(session)
         if self.get_visible():
             session.terminal.grab_focus()
 
     def _ensure_spawned(self, session: TerminalSession) -> bool:
-        if self._destroyed or session.spawned or session.spawn_pending:
+        if (
+            self._destroyed
+            or session.spawned
+            or session.spawn_pending
+            or session.early_exit
+        ):
             return False
 
         session.spawn_pending = True
@@ -238,25 +278,80 @@ class NotchWindow(Gtk.Window):
                 file=sys.stderr,
             )
             return
+        session.spawn_time = time.monotonic()
         session.spawned = True
+        session.early_exit = False
 
     def _on_child_exited(self, terminal, status, session) -> None:
+        exit_time = time.monotonic()
+        spawn_time = (
+            session.spawn_time
+            if session.spawn_time is not None
+            else exit_time
+        )
+        auto_respawn = should_auto_respawn(
+            spawn_time,
+            exit_time,
+            EARLY_EXIT_THRESHOLD_SECONDS,
+        )
+
         session.spawned = False
+        session.spawn_pending = False
+        session.spawn_time = None
+
         if self._destroyed:
             return
+
+        if not auto_respawn:
+            session.early_exit = True
+            self._show_restart_prompt(session, status)
+            return
+
+        session.early_exit = False
 
         # Respawn only the terminal the user is looking at. Hidden sessions
         # are restarted the next time they are selected.
         if self._stack.get_visible_child() is session.terminal:
             GLib.idle_add(self._ensure_spawned, session)
 
+    def _show_restart_prompt(self, session: TerminalSession, status: int) -> None:
+        try:
+            exit_code = os.waitstatus_to_exitcode(status)
+        except ValueError:
+            exit_code = status
+
+        message = (
+            f"\r\n[Swipe Notch] {session.spec.name} exited with status "
+            f"{exit_code}. Press Enter to restart.\r\n"
+        )
+        session.terminal.feed(list(message.encode("utf-8")))
+
+    def _restart_early_exit(self, session: TerminalSession) -> None:
+        session.early_exit = False
+        self._ensure_spawned(session)
+
     def _on_close_clicked(self, button) -> None:
         self.hide_panel()
 
     def _on_key_press(self, widget, event) -> bool:
-        if event.keyval == Gdk.KEY_Escape:
+        action = key_action(event.keyval, event.state)
+        if action == "hide":
             self.hide_panel()
             return True
+
+        session = self._session_for_terminal(widget)
+        if action == "copy" and session is not None:
+            session.terminal.copy_clipboard()
+            return True
+        if action == "paste" and session is not None:
+            session.terminal.paste_clipboard()
+            return True
+
+        if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            if session is not None and session.early_exit:
+                self._restart_early_exit(session)
+                return True
+
         return False
 
     def _on_destroy(self, widget) -> None:
