@@ -51,6 +51,7 @@ independent of pointer acceleration. When `stdbuf` is available,
 
 Always-on-top depends on XWayland. Four-finger gestures may conflict with the
 desktop's own gestures.
+Complex scripts such as Burmese may render with spacing problems in VTE-based terminals.
 
 ## Not yet supported on Linux
 
